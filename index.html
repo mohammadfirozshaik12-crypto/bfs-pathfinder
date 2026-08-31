@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>BFS PathFinder — Visualizing Breadth-First Search</title>
+<meta name="description" content="Watch Breadth-First Search discover the shortest path through a maze, one level at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#101114;
+    --surface:#17181C;
+    --border:#25272C;
+    --text:#EEEFF2;
+    --text-muted:#8B8F99;
+    --text-faint:#5B5F6A;
+
+    --cell-empty:#1B1D22;
+    --wall:#07080A;
+
+    --frontier:#6E8BFF;
+    --frontier-glow: rgba(110,139,255,0.35);
+    --visited:rgba(110,139,255,0.16);
+
+    --start:#34D399;
+    --end:#FB7185;
+    --path:#F5B94C;
+
+    --font-body:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono:'JetBrains Mono', 'Consolas', monospace;
+
+    --radius-cell:3px;
+  }
+
+  *,*::before,*::after{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:
+      radial-gradient(ellipse 900px 500px at 50% -10%, rgba(110,139,255,0.06), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--font-body);
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:56px 20px 40px;
+    min-height:100%;
+  }
+
+  button{ font-family:inherit; }
+  :focus-visible{ outline:2px solid var(--frontier); outline-offset:3px; border-radius:6px; }
+
+  /* ============================================================
+     HEADER
+     ============================================================ */
+  .page-head{ text-align:center; max-width:520px; margin-bottom:30px; }
+  .eyebrow{
+    font-family:var(--font-mono); font-size:0.7rem; letter-spacing:0.14em; text-transform:uppercase;
+    color:var(--frontier); margin-bottom:10px; display:block;
+  }
+  h1{
+    font-size:clamp(1.7rem, 4vw, 2.3rem); font-weight:700; letter-spacing:-0.01em; margin:0 0 10px;
+  }
+  .page-head p{
+    color:var(--text-muted); font-size:0.98rem; line-height:1.55; margin:0;
+  }
+
+  /* ============================================================
+     CONTROLS
+     ============================================================ */
+  .controls{
+    display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;
+    margin-bottom:28px;
+  }
+  .btn{
+    appearance:none; border:1px solid var(--border); background:var(--surface); color:var(--text);
+    padding:10px 18px; border-radius:999px; font-size:0.85rem; font-weight:600; cursor:pointer;
+    transition:border-color .18s ease, transform .12s ease, background .18s ease, opacity .18s ease;
+  }
+  .btn:hover{ border-color:#3A3D45; }
+  .btn:active{ transform:scale(0.96); }
+  .btn:disabled{ opacity:0.4; cursor:not-allowed; transform:none; }
+  .btn-primary{
+    background:var(--frontier); border-color:var(--frontier); color:#0B0D12;
+  }
+  .btn-primary:hover{ background:#7E9BFF; border-color:#7E9BFF; }
+
+  .speed-group{
+    display:inline-flex; border:1px solid var(--border); border-radius:999px; padding:3px; background:var(--surface);
+    gap:2px;
+  }
+  .speed-btn{
+    appearance:none; border:none; background:transparent; color:var(--text-muted);
+    padding:7px 14px; border-radius:999px; font-size:0.78rem; font-weight:600; cursor:pointer;
+    transition:background .18s ease, color .18s ease;
+  }
+  .speed-btn.active{ background:var(--frontier); color:#0B0D12; }
+  .speed-label{ font-size:0.7rem; color:var(--text-faint); margin-right:2px; text-transform:uppercase; letter-spacing:0.06em; }
+
+  /* ============================================================
+     MAZE GRID
+     ============================================================ */
+  .maze-shell{ width:100%; display:flex; flex-direction:column; align-items:center; }
+  .maze{
+    width:min(90vw, 620px);
+    aspect-ratio:1/1;
+    display:grid;
+    grid-template-columns:repeat(var(--cols), 1fr);
+    grid-template-rows:repeat(var(--rows), 1fr);
+    gap:2px;
+    background:var(--border);
+    border:1px solid var(--border);
+    border-radius:10px;
+    overflow:hidden;
+    padding:2px;
+    user-select:none;
+    touch-action:none;
+  }
+  .maze.is-animating{ pointer-events:none; }
+
+  .cell{
+    background:var(--cell-empty);
+    border-radius:var(--radius-cell);
+    transition:background-color .22s ease, transform .18s ease, box-shadow .22s ease;
+    position:relative;
+  }
+  .cell.wall{ background:var(--wall); }
+  .cell.start{ background:var(--start); box-shadow:0 0 0 2px rgba(52,211,153,0.25); }
+  .cell.end{ background:var(--end); box-shadow:0 0 0 2px rgba(251,113,133,0.25); }
+  .cell.frontier{
+    background:var(--frontier);
+    box-shadow:0 0 8px var(--frontier-glow);
+    animation:pop .22s ease;
+  }
+  .cell.visited{ background:var(--visited); }
+  .cell.path{
+    background:var(--path);
+    animation:pathPop .3s ease;
+  }
+  .cell.pulse{ animation:pulse .5s ease; }
+
+  @keyframes pop{ from{ transform:scale(0.55); opacity:0.4; } to{ transform:scale(1); opacity:1; } }
+  @keyframes pathPop{ from{ transform:scale(0.4); } 60%{ transform:scale(1.25); } to{ transform:scale(1); } }
+  @keyframes pulse{ 0%{ box-shadow:0 0 0 0 rgba(251,113,133,0.6); } 100%{ box-shadow:0 0 0 12px rgba(251,113,133,0); } }
+
+  @media (prefers-reduced-motion: reduce){
+    .cell{ transition:background-color .05s linear; }
+    .cell.frontier, .cell.path, .cell.pulse{ animation:none; }
+  }
+
+  /* status + result */
+  .status-line{
+    margin-top:16px; font-family:var(--font-mono); font-size:0.8rem; color:var(--text-faint);
+    min-height:1.2em; text-align:center;
+  }
+  .status-line .cur{ color:var(--frontier); }
+
+  .result-line{
+    margin-top:6px; text-align:center; min-height:1.4em;
+    font-size:0.95rem; opacity:0; transition:opacity .3s ease;
+  }
+  .result-line.show{ opacity:1; }
+  .result-line b{ color:var(--path); font-family:var(--font-mono); }
+  .result-line .sub{ display:block; color:var(--text-faint); font-size:0.78rem; margin-top:2px; font-family:var(--font-mono); }
+
+  /* legend */
+  .legend{
+    display:flex; align-items:center; justify-content:center; gap:18px; flex-wrap:wrap;
+    margin-top:26px; font-size:0.76rem; color:var(--text-muted);
+  }
+  .legend .item{ display:flex; align-items:center; gap:6px; }
+  .swatch{ width:11px; height:11px; border-radius:3px; flex:none; }
+  .swatch.start{ background:var(--start); }
+  .swatch.end{ background:var(--end); }
+  .swatch.wall{ background:var(--wall); border:1px solid var(--border); }
+  .swatch.visited{ background:var(--visited); border:1px solid var(--frontier); }
+  .swatch.path{ background:var(--path); }
+
+  /* ============================================================
+     EDUCATIONAL FOOTER (compact, no cards)
+     ============================================================ */
+  .footnote{
+    max-width:520px; margin-top:52px; padding-top:26px; border-top:1px solid var(--border);
+    text-align:center;
+  }
+  .footnote h2{
+    font-size:0.78rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-faint);
+    font-weight:600; margin:0 0 10px;
+  }
+  .footnote p{
+    color:var(--text-muted); font-size:0.9rem; line-height:1.6; margin:0 0 12px;
+  }
+  .complexity-chip{
+    display:inline-block; font-family:var(--font-mono); font-size:0.8rem; color:var(--path);
+    background:rgba(245,185,76,0.1); border:1px solid rgba(245,185,76,0.3);
+    padding:5px 12px; border-radius:999px;
+  }
+
+  details.how{ margin-top:22px; text-align:left; }
+  details.how summary{
+    cursor:pointer; font-size:0.85rem; font-weight:600; color:var(--text-muted);
+    list-style:none; display:flex; align-items:center; gap:6px; justify-content:center;
+  }
+  details.how summary::-webkit-details-marker{ display:none; }
+  details.how summary::before{
+    content:'▸'; color:var(--frontier); transition:transform .2s ease; display:inline-block;
+  }
+  details.how[open] summary::before{ transform:rotate(90deg); }
+  details.how ol{
+    margin:14px auto 0; padding-left:20px; max-width:380px; color:var(--text-muted);
+    font-size:0.85rem; line-height:1.9; text-align:left;
+  }
+
+  @media (max-width:520px){
+    body{ padding:36px 14px 30px; }
+    .controls{ gap:8px; }
+    .legend{ gap:12px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <span class="eyebrow">DSA Project · Graph Traversal</span>
+  <h1>BFS PathFinder</h1>
+  <p>Watch Breadth-First Search discover the shortest path through a maze.</p>
+</header>
+
+<div class="controls">
+  <button class="btn" id="newMazeBtn" type="button">New Maze</button>
+  <button class="btn btn-primary" id="playBtn" type="button">▶ Visualize BFS</button>
+  <button class="btn" id="clearBtn" type="button">Clear</button>
+  <div class="speed-group" role="group" aria-label="Animation speed">
+    <span class="speed-label">Speed</span>
+    <button class="speed-btn" data-speed="slow" type="button">Slow</button>
+    <button class="speed-btn active" data-speed="medium" type="button">Medium</button>
+    <button class="speed-btn" data-speed="fast" type="button">Fast</button>
+  </div>
+</div>
+
+<div class="maze-shell">
+  <div class="maze" id="maze" style="--cols:25; --rows:25;" aria-label="BFS pathfinding grid"></div>
+  <div class="status-line" id="statusLine">Draw walls, or press Visualize BFS to begin.</div>
+  <div class="result-line" id="resultLine"></div>
+
+  <div class="legend">
+    <span class="item"><span class="swatch start"></span>Start</span>
+    <span class="item"><span class="swatch end"></span>End</span>
+    <span class="item"><span class="swatch wall"></span>Wall</span>
+    <span class="item"><span class="swatch visited"></span>Visited</span>
+    <span class="item"><span class="swatch path"></span>Path</span>
+  </div>
+</div>
+
+<footer class="footnote">
+  <h2>Why BFS?</h2>
+  <p>Breadth-First Search explores nodes level by level. Because every move has the same cost, the first path BFS finds to the destination is guaranteed to be the shortest one.</p>
+  <span class="complexity-chip">O(V + E)</span>
+
+  <details class="how">
+    <summary>How it works</summary>
+    <ol>
+      <li>Add the Start cell to a queue</li>
+      <li>Remove the front cell and explore its neighbours</li>
+      <li>Add unvisited, non-wall neighbours to the queue</li>
+      <li>Repeat until the End cell is reached</li>
+      <li>Follow parent links backward to reconstruct the path</li>
+    </ol>
+  </details>
+</footer>
+
+<script>
+(function(){
+"use strict";
+
+// ============================================================
+// MAZE STATE
+// ============================================================
+const ROWS = 25, COLS = 25;
+const START = { r: 2, c: 2 };
+const END   = { r: ROWS - 3, c: COLS - 3 };
+const WALL_DENSITY = 0.26;
+
+const key = (r,c) => r + "," + c;
+const isStart = (r,c) => r === START.r && c === START.c;
+const isEnd   = (r,c) => r === END.r && c === END.c;
+
+let walls = new Set();       // Set of "r,c" wall keys
+let cellEls = [];            // 2D array of DOM cell elements
+let isAnimating = false;
+let runToken = 0;            // increments to cancel stale animations
+let currentSpeed = "medium";
+
+// ============================================================
+// GRID RENDERING
+// ============================================================
+const mazeEl = document.getElementById("maze");
+mazeEl.style.setProperty("--cols", COLS);
+mazeEl.style.setProperty("--rows", ROWS);
+
+function buildGrid(){
+  mazeEl.innerHTML = "";
+  cellEls = [];
+  for(let r=0; r<ROWS; r++){
+    const row = [];
+    for(let c=0; c<COLS; c++){
+      const div = document.createElement("div");
+      div.className = "cell";
+      div.dataset.r = r;
+      div.dataset.c = c;
+      if(isStart(r,c)) div.classList.add("start");
+      if(isEnd(r,c)) div.classList.add("end");
+      mazeEl.appendChild(div);
+      row.push(div);
+    }
+    cellEls.push(row);
+  }
+}
+
+function paintWalls(){
+  for(let r=0; r<ROWS; r++){
+    for(let c=0; c<COLS; c++){
+      if(isStart(r,c) || isEnd(r,c)) continue;
+      cellEls[r][c].classList.toggle("wall", walls.has(key(r,c)));
+    }
+  }
+}
+
+function clearSearchVisuals(){
+  for(let r=0; r<ROWS; r++){
+    for(let c=0; c<COLS; c++){
+      const el = cellEls[r][c];
+      el.classList.remove("frontier","visited","path","pulse");
+    }
+  }
+}
+
+// ============================================================
+// MAZE GENERATION
+// ============================================================
+// Sprinkles random walls, then verifies the maze is solvable with a
+// quick internal BFS reachability check. Regenerates until solvable
+// (or falls back to an empty, always-solvable maze).
+
+function reachable(wallSet){
+  const visited = new Set([key(START.r, START.c)]);
+  const queue = [START];
+  while(queue.length){
+    const cur = queue.shift();
+    if(cur.r === END.r && cur.c === END.c) return true;
+    for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nr = cur.r + dr, nc = cur.c + dc;
+      if(nr<0 || nr>=ROWS || nc<0 || nc>=COLS) continue;
+      const k = key(nr,nc);
+      if(wallSet.has(k) || visited.has(k)) continue;
+      visited.add(k);
+      queue.push({ r:nr, c:nc });
+    }
+  }
+  return false;
+}
+
+function generateMaze(){
+  let candidate = new Set();
+  let attempts = 0;
+  do{
+    candidate = new Set();
+    for(let r=0; r<ROWS; r++){
+      for(let c=0; c<COLS; c++){
+        if(isStart(r,c) || isEnd(r,c)) continue;
+        if(Math.random() < WALL_DENSITY) candidate.add(key(r,c));
+      }
+    }
+    attempts++;
+  } while(!reachable(candidate) && attempts < 40);
+
+  if(!reachable(candidate)) candidate = new Set(); // guaranteed-solvable fallback
+  return candidate;
+}
+
+// ============================================================
+// BFS ALGORITHM
+// ============================================================
+// Genuine breadth-first search: FIFO queue, visited set, parent map,
+// four-directional neighbours, walls avoided, no revisits. Every
+// discovery and dequeue is logged as a "step" so the animation replays
+// the algorithm's real traversal order.
+
+function runBFS(start, end, wallSet){
+  const visited = new Set([key(start.r, start.c)]);
+  const parent = {};
+  const queue = [start];
+  const steps = [];
+
+  steps.push({ type:"init", r:start.r, c:start.c });
+
+  while(queue.length > 0){
+    const cur = queue.shift(); // dequeue front
+    steps.push({ type:"dequeue", r:cur.r, c:cur.c });
+
+    if(cur.r === end.r && cur.c === end.c){
+      steps.push({ type:"found", r:cur.r, c:cur.c });
+      break;
+    }
+
+    for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const nr = cur.r + dr, nc = cur.c + dc;
+      if(nr<0 || nr>=ROWS || nc<0 || nc>=COLS) continue;
+      const k = key(nr,nc);
+      if(wallSet.has(k) || visited.has(k)) continue;
+      visited.add(k);
+      parent[k] = key(cur.r, cur.c);   // record parent for path reconstruction
+      queue.push({ r:nr, c:nc });       // enqueue unvisited neighbour
+      steps.push({ type:"discover", r:nr, c:nc });
+    }
+  }
+
+  return { steps, parent, visitedCount: visited.size, found: parent[key(end.r,end.c)] !== undefined || (start.r===end.r && start.c===end.c) };
+}
+
+// ============================================================
+// PATH RECONSTRUCTION
+// ============================================================
+function reconstructPath(parent, start, end){
+  if(start.r === end.r && start.c === end.c) return [start];
+  const endKey = key(end.r, end.c);
+  if(!(endKey in parent)) return null;
+  const path = [end];
+  let curKey = endKey;
+  const startKey = key(start.r, start.c);
+  while(curKey !== startKey){
+    curKey = parent[curKey];
+    if(curKey === undefined) return null;
+    const [r,c] = curKey.split(",").map(Number);
+    path.push({ r, c });
+  }
+  return path.reverse();
+}
+
+// ============================================================
+// ANIMATION
+// ============================================================
+const SPEED_DURATIONS = { slow: 4200, medium: 2200, fast: 900 };
+const PATH_STEP_MS   = { slow: 70, medium: 38, fast: 16 };
+
+function prefersReducedMotion(){
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function setStatus(text){ document.getElementById("statusLine").innerHTML = text; }
+function setResult(html){
+  const el = document.getElementById("resultLine");
+  el.innerHTML = html;
+  el.classList.toggle("show", !!html);
+}
+
+function animateSearch(steps, token){
+  return new Promise(resolve => {
+    const reduced = prefersReducedMotion();
+    const duration = reduced ? 300 : SPEED_DURATIONS[currentSpeed];
+    const frameBudget = 16; // ~60fps
+    const totalFrames = Math.max(1, Math.round(duration / frameBudget));
+    const stepsPerFrame = Math.max(1, Math.ceil(steps.length / totalFrames));
+
+    let i = 0;
+    function frame(){
+      if(token !== runToken) return; // cancelled by New Maze / Clear / another run
+      const end = Math.min(i + stepsPerFrame, steps.length);
+      for(; i<end; i++){
+        const step = steps[i];
+        const el = cellEls[step.r] && cellEls[step.r][step.c];
+        if(!el) continue;
+        if(step.type === "discover"){
+          if(!isStart(step.r, step.c) && !isEnd(step.r, step.c)) el.classList.add("frontier");
+        } else if(step.type === "dequeue"){
+          if(!isStart(step.r, step.c) && !isEnd(step.r, step.c)){
+            el.classList.remove("frontier");
+            el.classList.add("visited");
+          }
+          setStatus('BFS exploring&hellip; <span class="cur">Current: (' + (step.r+1) + ', ' + (step.c+1) + ')</span>');
+        } else if(step.type === "found"){
+          el.classList.add("pulse");
+          setStatus("Destination reached — reconstructing shortest path&hellip;");
+        }
+      }
+      if(i < steps.length){
+        requestAnimationFrame(frame);
+      } else {
+        resolve();
+      }
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function animatePath(path, token){
+  return new Promise(resolve => {
+    const reduced = prefersReducedMotion();
+    const stepMs = reduced ? 10 : PATH_STEP_MS[currentSpeed];
+    let i = 0;
+    function step(){
+      if(token !== runToken) return;
+      if(i >= path.length){ resolve(); return; }
+      const { r, c } = path[i];
+      if(!isStart(r,c) && !isEnd(r,c)){
+        cellEls[r][c].classList.remove("visited","frontier");
+        cellEls[r][c].classList.add("path");
+      }
+      i++;
+      setTimeout(step, stepMs);
+    }
+    step();
+  });
+}
+
+async function visualize(){
+  if(isAnimating) return;
+  isAnimating = true;
+  runToken++;
+  const token = runToken;
+
+  mazeEl.classList.add("is-animating");
+  document.getElementById("newMazeBtn").disabled = true;
+  document.getElementById("clearBtn").disabled = true;
+  document.getElementById("playBtn").textContent = "Visualizing…";
+  document.getElementById("playBtn").disabled = true;
+
+  clearSearchVisuals();
+  setResult("");
+  setStatus("BFS exploring&hellip;");
+
+  const result = runBFS(START, END, walls);
+  await animateSearch(result.steps, token);
+  if(token !== runToken) return; // cancelled
+
+  if(!result.found){
+    setStatus("No path exists in this maze.");
+    setResult('No path found. <span class="sub">Remove a few walls and try again.</span>');
+  } else {
+    const path = reconstructPath(result.parent, START, END);
+    await new Promise(r => setTimeout(r, prefersReducedMotion() ? 80 : 400)); // brief pause before path reveal
+    if(token !== runToken) return;
+    await animatePath(path, token);
+    if(token !== runToken) return;
+    setStatus("Shortest path highlighted above.");
+    setResult('Shortest path found — <b>' + (path.length - 1) + ' steps</b><span class="sub">BFS visited ' + result.visitedCount + ' cells</span>');
+  }
+
+  isAnimating = false;
+  mazeEl.classList.remove("is-animating");
+  document.getElementById("newMazeBtn").disabled = false;
+  document.getElementById("clearBtn").disabled = false;
+  document.getElementById("playBtn").textContent = "▶ Visualize Again";
+  document.getElementById("playBtn").disabled = false;
+}
+
+// ============================================================
+// USER INTERACTION (wall drawing)
+// ============================================================
+let dragging = false;
+let dragMode = null; // "add" | "remove"
+
+function cellFromPoint(x, y){
+  const el = document.elementFromPoint(x, y);
+  if(!el || !el.classList.contains("cell")) return null;
+  return el;
+}
+
+function toggleWallOnCell(el, mode){
+  const r = Number(el.dataset.r), c = Number(el.dataset.c);
+  if(isStart(r,c) || isEnd(r,c)) return;
+  const k = key(r,c);
+  if(mode === "add"){ walls.add(k); el.classList.add("wall"); }
+  else { walls.delete(k); el.classList.remove("wall"); }
+}
+
+mazeEl.addEventListener("mousedown", (e) => {
+  if(isAnimating) return;
+  const el = e.target.closest(".cell");
+  if(!el) return;
+  const r = Number(el.dataset.r), c = Number(el.dataset.c);
+  if(isStart(r,c) || isEnd(r,c)) return;
+  dragging = true;
+  dragMode = el.classList.contains("wall") ? "remove" : "add";
+  toggleWallOnCell(el, dragMode);
+});
+mazeEl.addEventListener("mouseover", (e) => {
+  if(!dragging || isAnimating) return;
+  const el = e.target.closest(".cell");
+  if(!el) return;
+  toggleWallOnCell(el, dragMode);
+});
+document.addEventListener("mouseup", () => { dragging = false; dragMode = null; });
+
+mazeEl.addEventListener("touchstart", (e) => {
+  if(isAnimating) return;
+  const t = e.touches[0];
+  const el = cellFromPoint(t.clientX, t.clientY);
+  if(!el) return;
+  const r = Number(el.dataset.r), c = Number(el.dataset.c);
+  if(isStart(r,c) || isEnd(r,c)) return;
+  dragging = true;
+  dragMode = el.classList.contains("wall") ? "remove" : "add";
+  toggleWallOnCell(el, dragMode);
+  e.preventDefault();
+}, { passive:false });
+mazeEl.addEventListener("touchmove", (e) => {
+  if(!dragging || isAnimating) return;
+  const t = e.touches[0];
+  const el = cellFromPoint(t.clientX, t.clientY);
+  if(el) toggleWallOnCell(el, dragMode);
+  e.preventDefault();
+}, { passive:false });
+document.addEventListener("touchend", () => { dragging = false; dragMode = null; });
+
+// ============================================================
+// CONTROLS
+// ============================================================
+document.getElementById("playBtn").addEventListener("click", visualize);
+
+document.getElementById("newMazeBtn").addEventListener("click", () => {
+  if(isAnimating) return;
+  runToken++; // cancel any stray animation
+  walls = generateMaze();
+  paintWalls();
+  clearSearchVisuals();
+  setResult("");
+  setStatus("New maze generated. Press Visualize BFS to begin.");
+  document.getElementById("playBtn").textContent = "▶ Visualize BFS";
+});
+
+document.getElementById("clearBtn").addEventListener("click", () => {
+  if(isAnimating) return;
+  runToken++;
+  walls = new Set();
+  paintWalls();
+  clearSearchVisuals();
+  setResult("");
+  setStatus("Maze cleared. Draw walls, or press Visualize BFS.");
+  document.getElementById("playBtn").textContent = "▶ Visualize BFS";
+});
+
+document.querySelectorAll(".speed-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".speed-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentSpeed = btn.dataset.speed;
+  });
+});
+
+// ============================================================
+// INIT
+// ============================================================
+buildGrid();
+walls = generateMaze();
+paintWalls();
+
+})();
+</script>
+</body>
+</html>
